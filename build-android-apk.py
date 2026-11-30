@@ -2724,7 +2724,7 @@ public class PlannerWidgetService extends RemoteViewsService {{
                             "cat_delete",
                             selectedCat,
                             todayStr,
-                            "🗑️ Delete \"" + selectedCatName + "\" List",
+                            "🗑️ Delete " + selectedCatName + " List",
                             "Tap to remove this category",
                             false,
                             false,
