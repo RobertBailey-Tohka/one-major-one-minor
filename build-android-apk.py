@@ -2329,19 +2329,10 @@ public class PlannerWidgetProvider extends AppWidgetProvider {{
                         }}
                     }}
                 }}
-                boolean ddOpen = WidgetDataStore.isCategoryDropdownOpen(context);
                 rv.setTextViewText(
                     R.id.widget_btn_category_dropdown,
-                    catLabel + " (" + matchCount + ") " + (ddOpen ? "▴" : "▾")
+                    catLabel + " (" + matchCount + ") ▾"
                 );
-
-                Intent ddIntent = new Intent(context, PlannerWidgetProvider.class);
-                ddIntent.setAction(ACTION_TOGGLE_CATEGORY_DROPDOWN);
-                ddIntent.setPackage(context.getPackageName());
-                PendingIntent piDd = PendingIntent.getBroadcast(
-                    context, 105, ddIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-                );
-                rv.setOnClickPendingIntent(R.id.widget_btn_category_dropdown, piDd);
 
                 Intent newCatIntent = new Intent(context, WidgetCategoryDialogActivity.class);
                 newCatIntent.putExtra(EXTRA_TAB, activeTab);
@@ -2349,6 +2340,7 @@ public class PlannerWidgetProvider extends AppWidgetProvider {{
                 PendingIntent piNewCat = PendingIntent.getActivity(
                     context, 106, newCatIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                 );
+                rv.setOnClickPendingIntent(R.id.widget_btn_category_dropdown, piNewCat);
                 rv.setOnClickPendingIntent(R.id.widget_btn_new_category, piNewCat);
             }}
 
@@ -2663,77 +2655,7 @@ public class PlannerWidgetService extends RemoteViewsService {{
                     if (!exists) selectedCat = "all";
                 }}
 
-                // 1. If the user tapped the Category Drop-Down on the widget, show the expandable Category selector + Create/Delete Category options at the top!
-                if (WidgetDataStore.isCategoryDropdownOpen(context)) {{
-                    int totalItems = (items != null) ? items.length() : 0;
-                    next.add(RowEntry.header(isNotesTab ? "🔽 SELECT NOTE CATEGORY / LIST" : "🔽 SELECT TASK CATEGORY / LIST", 0xFF1D4ED8, next.size()));
-                    boolean allActive = "all".equals(selectedCat);
-                    next.add(RowEntry.item(
-                        "cat_select",
-                        "all",
-                        todayStr,
-                        (allActive ? "✓ " : "") + (isNotesTab ? "📋 All Note Lists" : "📋 All Task Lists") + " (" + totalItems + ")",
-                        isNotesTab ? "Show notes from all note lists" : "Show tasks from all task lists",
-                        allActive,
-                        false,
-                        next.size()
-                    ));
-
-                    if (categories != null) {{
-                        for (int cIdx = 0; cIdx < categories.length(); cIdx++) {{
-                            JSONObject cObj = categories.optJSONObject(cIdx);
-                            if (cObj == null) continue;
-                            String cid = cObj.optString("id", "");
-                            String cname = cObj.optString("name", "📁 Category");
-                            int catCount = 0;
-                            if (items != null) {{
-                                for (int j = 0; j < items.length(); j++) {{
-                                    JSONObject it = items.optJSONObject(j);
-                                    if (it != null && cid.equals(it.optString("categoryId", "personal"))) {{
-                                        catCount++;
-                                    }}
-                                }}
-                            }}
-                            boolean isSel = cid.equals(selectedCat);
-                            next.add(RowEntry.item(
-                                "cat_select",
-                                cid,
-                                todayStr,
-                                (isSel ? "✓ " : "") + cname + " (" + catCount + ")",
-                                "Tap to filter by " + cname,
-                                isSel,
-                                false,
-                                next.size()
-                            ));
-                        }}
-                    }}
-
-                    next.add(RowEntry.item(
-                        "cat_create",
-                        "__new__",
-                        todayStr,
-                        "➕ Create or Manage Categories / Lists...",
-                        "Tap to add or delete any category",
-                        false,
-                        false,
-                        next.size()
-                    ));
-
-                    if (!"all".equals(selectedCat)) {{
-                        next.add(RowEntry.item(
-                            "cat_delete",
-                            selectedCat,
-                            todayStr,
-                            "🗑️ Delete " + selectedCatName + " List",
-                            "Tap to remove this category",
-                            false,
-                            false,
-                            next.size()
-                        ));
-                    }}
-                }}
-
-                // 2. Filter items for the selected category and render them
+                // Filter items for the selected category and render them
                 List<JSONObject> filtered = new ArrayList<>();
                 if (items != null) {{
                     for (int i = 0; i < items.length(); i++) {{

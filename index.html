@@ -270,6 +270,7 @@
       align-items: center;
       gap: 10px;
       flex-wrap: wrap;
+      margin-left: auto;
     }
 
     .hero-segmented-pill {
@@ -740,6 +741,10 @@
       border-radius: 999px;
     }
 
+    .mobile-category-dropdown-bar {
+      display: none;
+    }
+
     .cat-nav-item.active .cat-count-badge {
       background: #dbeafe;
       color: var(--primary);
@@ -1176,25 +1181,16 @@
         width: 100%;
         max-width: 100%;
       }
-      /* Only the horizontal category strip scrolls left-to-right on mobile! */
+      /* On mobile, hide the desktop sidebar and show the clean full-width Category Drop-Down instead */
       .categories-sidebar {
-        flex-direction: row;
-        overflow-x: auto;
-        overflow-y: hidden;
-        -webkit-overflow-scrolling: touch;
-        padding: 8px 10px;
-        gap: 6px;
-        width: 100%;
-        max-width: 100%;
-        min-width: 0;
+        display: none !important;
       }
-      .cat-nav-item {
-        white-space: nowrap;
-        width: auto;
-        flex-shrink: 0;
-        padding: 7px 11px;
-        font-size: 0.8rem;
-        gap: 6px;
+      .mobile-category-dropdown-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        margin-bottom: 4px;
       }
       .tasks-main-panel {
         padding: 14px 12px;
@@ -1523,21 +1519,23 @@
 
         <!-- Main Tasks List Panel -->
         <div class="tasks-main-panel">
-          <div class="tasks-panel-header" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1; min-width:0;">
-              <div class="hero-segmented-pill" role="tablist" aria-label="Switch between Tasks and Notes">
-                <button type="button" class="hero-seg-btn active" id="btnTasksSubmodeTasks" onclick="setTasksViewSubmode('tasks')">
-                  ☑️ Tasks (<span id="tasksSubmodeCount">0</span>)
-                </button>
-                <button type="button" class="hero-seg-btn" id="btnTasksSubmodeNotes" onclick="setTasksViewSubmode('notes')">
-                  📝 Notes (<span id="notesSubmodeCount">0</span>)
-                </button>
-              </div>
-              <select id="tasksHeaderCategorySelect" onchange="onTasksHeaderCategoryChange(this.value)" aria-label="Select Category or Create Category" style="padding:7px 11px; border-radius:10px; border:1.5px solid var(--border-strong); background:var(--surface); font-size:0.84rem; font-weight:700; cursor:pointer; max-width:220px;"></select>
-              <button type="button" id="btnDeleteSelectedCategoryHdr" onclick="if(selectedListFilter && selectedListFilter!=='all') deleteCategoryById(selectedListFilter)" title="Delete selected category" style="display:none; padding:6px 9px; font-size:0.8rem; color:#be123c; border-color:#fda4af; background:#fff1f2;">🗑️</button>
+          <div class="tasks-panel-header" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:nowrap;">
+            <div class="hero-segmented-pill" role="tablist" aria-label="Switch between Tasks and Notes">
+              <button type="button" class="hero-seg-btn active" id="btnTasksSubmodeTasks" onclick="setTasksViewSubmode('tasks')">
+                ☑️ Tasks (<span id="tasksSubmodeCount">0</span>)
+              </button>
+              <button type="button" class="hero-seg-btn" id="btnTasksSubmodeNotes" onclick="setTasksViewSubmode('notes')">
+                📝 Notes (<span id="notesSubmodeCount">0</span>)
+              </button>
             </div>
             <span id="currentListTitle" style="display:none;"></span>
             <button class="btn-primary-add" id="btnMainPanelAdd" onclick="openTaskWizardFromFab()" style="white-space:nowrap; flex-shrink:0;">+ Add Task</button>
+          </div>
+
+          <!-- Clean Full-Width Category Drop-Down Bar (Shown on Mobile instead of the horizontal pill strip) -->
+          <div class="mobile-category-dropdown-bar">
+            <select id="tasksHeaderCategorySelect" onchange="onTasksHeaderCategoryChange(this.value)" aria-label="Select Category or Create Category" style="flex:1; min-width:0; padding:8px 12px; border-radius:10px; border:1.5px solid var(--border-strong); background:var(--surface); font-size:0.86rem; font-weight:700; cursor:pointer;"></select>
+            <button type="button" id="btnDeleteSelectedCategoryHdr" title="Delete selected category" style="display:none; padding:8px 11px; font-size:0.82rem; color:#be123c; border-color:#fda4af; background:#fff1f2; flex-shrink:0;">🗑️</button>
           </div>
 
           <!-- Active Tasks List -->
