@@ -1,4 +1,4 @@
-const CACHE_NAME = 'one-minor-one-major-v12';
+const CACHE_NAME = 'one-minor-one-major-v13';
 const ASSETS = ['./index.html', './manifest.json'];
 
 self.addEventListener('install', (event) => {

@@ -1523,14 +1523,17 @@
 
         <!-- Main Tasks List Panel -->
         <div class="tasks-main-panel">
-          <div class="tasks-panel-header" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:nowrap;">
-            <div class="hero-segmented-pill" role="tablist" aria-label="Switch between Tasks and Notes">
-              <button type="button" class="hero-seg-btn active" id="btnTasksSubmodeTasks" onclick="setTasksViewSubmode('tasks')">
-                ☑️ Tasks (<span id="tasksSubmodeCount">0</span>)
-              </button>
-              <button type="button" class="hero-seg-btn" id="btnTasksSubmodeNotes" onclick="setTasksViewSubmode('notes')">
-                📝 Notes (<span id="notesSubmodeCount">0</span>)
-              </button>
+          <div class="tasks-panel-header" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1; min-width:0;">
+              <div class="hero-segmented-pill" role="tablist" aria-label="Switch between Tasks and Notes">
+                <button type="button" class="hero-seg-btn active" id="btnTasksSubmodeTasks" onclick="setTasksViewSubmode('tasks')">
+                  ☑️ Tasks (<span id="tasksSubmodeCount">0</span>)
+                </button>
+                <button type="button" class="hero-seg-btn" id="btnTasksSubmodeNotes" onclick="setTasksViewSubmode('notes')">
+                  📝 Notes (<span id="notesSubmodeCount">0</span>)
+                </button>
+              </div>
+              <select id="tasksHeaderCategorySelect" onchange="onTasksHeaderCategoryChange(this.value)" aria-label="Select Category or Create Category" style="padding:7px 11px; border-radius:10px; border:1.5px solid var(--border-strong); background:var(--surface); font-size:0.84rem; font-weight:700; cursor:pointer; max-width:220px;"></select>
             </div>
             <span id="currentListTitle" style="display:none;"></span>
             <button class="btn-primary-add" id="btnMainPanelAdd" onclick="openTaskWizardFromFab()" style="white-space:nowrap; flex-shrink:0;">+ Add Task</button>
@@ -1618,7 +1621,7 @@
       <div id="wizCatRepeatGrid" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
         <div>
           <label style="font-size:0.75rem; font-weight:700; color:var(--muted); display:block; margin-bottom:4px;">Category / List</label>
-          <select id="wizCategorySelect" style="width:100%; padding:8px 10px; border-radius:9px; border:1px solid var(--border-strong); font-size:0.84rem; font-weight:600;"></select>
+          <select id="wizCategorySelect" onchange="onWizCategorySelectChange(this)" style="width:100%; padding:8px 10px; border-radius:9px; border:1px solid var(--border-strong); font-size:0.84rem; font-weight:600;"></select>
         </div>
         <div id="wizRepeatCol">
           <label style="font-size:0.75rem; font-weight:700; color:var(--muted); display:block; margin-bottom:4px;">Repeat</label>
@@ -2069,13 +2072,13 @@
           </button>
         </div>
 
-        <!-- Android Home Screen Widget (Automatically hidden inside the Android app) -->
+        <!-- Android Home Screen Widget -->
         <div class="settings-section-card" id="androidApkDownloadSection">
-          <span class="settings-card-label">📱 Android Home Screen Widget</span>
+          <span class="settings-card-label">📱 Android Home Screen Widget (v10)</span>
           <p style="font-size:0.8rem; color:var(--muted); line-height:1.4;">
-            Install the Android app to place an interactive <strong>Daily / Weekly / Tasks</strong> widget directly on your home screen wallpaper.
+            Install or update the Android app to place the 4-tab <strong>Daily / Weekly / Tasks / Notes</strong> widget (with interactive Category Drop-Down &amp; <strong>+ List</strong> creator) on your home screen wallpaper.
           </p>
-          <a href="./one-minor-one-major.apk?v=9" download="one-minor-one-major.apk" style="text-decoration:none; display:flex; align-items:center; justify-content:center; gap:8px; background:var(--text); color:var(--surface); font-weight:800; font-size:0.84rem; padding:10px 14px; border-radius:10px;">
+          <a href="./one-minor-one-major.apk?v=10" download="one-minor-one-major.apk" style="text-decoration:none; display:flex; align-items:center; justify-content:center; gap:8px; background:var(--text); color:var(--surface); font-weight:800; font-size:0.84rem; padding:10px 14px; border-radius:10px;">
             📲 Download Android Widget App (.apk)
           </a>
         </div>
@@ -3646,6 +3649,8 @@
             title: t.title || '',
             subtitle: metaParts.join(' • '),
             size: t.size || 'minor',
+            categoryId: t.category || 'personal',
+            categoryName: catName,
             done: false,
             dateStr: t.scheduledDate || todayStr
           };
@@ -3673,34 +3678,36 @@
             id: n.id,
             title: n.title || '',
             subtitle: subParts.join(' • '),
+            categoryId: n.category || 'personal',
+            categoryName: catName,
             done: false,
             dateStr: todayStr
           };
         });
 
-      // If running inside an older Android widget APK (< v9 that only had 3 tabs), place Notes at the very TOP of the Tasks list so the user never has to scroll to the bottom!
-      const isLegacy3TabWidget = !!(window.AndroidWidgetBridge && typeof window.AndroidWidgetBridge.getAppVersion !== 'function');
-      const snapshotTasks = isLegacy3TabWidget
-        ? [
-            ...allNotes.map(n => ({ ...n, title: `📝 ${n.title}` })),
-            ...activeTasks
-          ]
-        : activeTasks;
-      const snapshotNotes = isLegacy3TabWidget ? [] : allNotes;
+      // Legacy 3-tab widget compatibility (< v10): place Notes at the top of `tasks` even when synced from desktop so legacy widgets never force scrolling to the bottom.
+      // Modern 4-tab + Category Drop-Down widgets (v10+) read `tasks_v10`, `notes_v10`, and `categories`.
+      const legacyCombinedTasks = [
+        ...allNotes.map(n => ({ ...n, title: `📝 ${n.title}` })),
+        ...activeTasks
+      ];
 
       return {
         updatedAt: Date.now(),
         todayStr,
         todayHeader: formatFullDayHeading(todayStr),
+        categories: appState.categories.map(c => ({ id: c.id, name: c.name })),
         daily: {
           habits: todayHabits,
           minor: formatSlotObj(minorTask, 'minor', todayMeta.partialWinMinor),
           major: formatSlotObj(majorTask, 'major', todayMeta.partialWinMajor)
         },
         weekly: weeklyDays,
-        tasks: snapshotTasks,
+        tasks_v10: activeTasks,
+        notes_v10: allNotes,
+        tasks: legacyCombinedTasks,
         habits: allHabits,
-        notes: snapshotNotes
+        notes: []
       };
     }
     window.buildWidgetSnapshot = buildWidgetSnapshot;
@@ -3778,6 +3785,11 @@
                 spawnNextRecurrenceIfNeeded(task);
                 changed = true;
               }
+            }
+          } else if (act.type === 'create_category' && act.id && act.name) {
+            if (!appState.categories.some(c => c.id === act.id || c.name.toLowerCase() === act.name.toLowerCase())) {
+              appState.categories.push({ id: act.id, name: act.name });
+              changed = true;
             }
           }
         });
@@ -4083,6 +4095,19 @@
         </button>
       `;
       sidebarEl.innerHTML = catHtml;
+
+      // Populate Header Category Drop-Down (with item counts + Create New Category option)
+      const hdrCatSel = document.getElementById('tasksHeaderCategorySelect');
+      if (hdrCatSel) {
+        let selHtml = `<option value="all">📋 All Categories (${modePool.length})</option>`;
+        appState.categories.forEach(c => {
+          const cnt = modePool.filter(t => t.category === c.id).length;
+          selHtml += `<option value="${c.id}">${escapeHtml(c.name)} (${cnt})</option>`;
+        });
+        selHtml += `<option value="__create_new__">➕ Create New Category / List...</option>`;
+        hdrCatSel.innerHTML = selHtml;
+        hdrCatSel.value = appState.categories.some(c => c.id === selectedListFilter) ? selectedListFilter : 'all';
+      }
 
       // Filter tasks or notes for main panel by selected Category
       let filtered = [];
@@ -4861,6 +4886,52 @@
       renderWizSubtasks();
     };
 
+    function populateWizCategorySelect(selectedId) {
+      const catSel = document.getElementById('wizCategorySelect');
+      if (!catSel) return;
+      catSel.innerHTML =
+        appState.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('') +
+        `<option value="__create_new__">➕ Create New Category / List...</option>`;
+      if (selectedId && appState.categories.some(c => c.id === selectedId)) {
+        catSel.value = selectedId;
+      } else if (appState.categories.length > 0) {
+        catSel.value = appState.categories[0].id;
+      }
+    }
+
+    window.onWizCategorySelectChange = function(selEl) {
+      if (!selEl || selEl.value !== '__create_new__') return;
+      const name = prompt('Enter name for new Category / List (e.g. "🛒 Groceries", "💡 Project Ideas"):');
+      if (!name || !name.trim()) {
+        selEl.value = (appState.categories[0] && appState.categories[0].id) || 'personal';
+        return;
+      }
+      const raw = name.trim();
+      const hasEmoji = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(raw);
+      const id = 'cat_' + Date.now();
+      appState.categories.push({ id, name: hasEmoji ? raw : ('📁 ' + raw) });
+      persistAndSync();
+      populateWizCategorySelect(id);
+    };
+
+    window.onTasksHeaderCategoryChange = function(val) {
+      if (val === '__create_new__') {
+        const name = prompt('Enter name for new Category / List (e.g. "🛒 Groceries", "💡 Project Ideas"):');
+        if (!name || !name.trim()) {
+          renderTaskListView();
+          return;
+        }
+        const raw = name.trim();
+        const hasEmoji = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(raw);
+        const id = 'cat_' + Date.now();
+        appState.categories.push({ id, name: hasEmoji ? raw : ('📁 ' + raw) });
+        selectedListFilter = id;
+        persistAndSync();
+        return;
+      }
+      selectTaskListFilter(val || 'all');
+    };
+
     window.openTaskWizard = function(opts = {}) {
       wizEditingTaskId = opts.editTaskId || null;
       wizTargetDate = opts.targetDate || null;
@@ -4868,7 +4939,7 @@
 
       // Populate Category select
       const catSel = document.getElementById('wizCategorySelect');
-      catSel.innerHTML = appState.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+      populateWizCategorySelect();
 
       const defaultDateObj = parseDateStr(wizTargetDate || appState.focusDate || toDateStr(new Date()));
 
@@ -4881,7 +4952,7 @@
           : (t.recurrence || 'none');
         document.getElementById('wizTitleInput').value = t.title || '';
         document.getElementById('wizNotesInput').value = t.notes || '';
-        catSel.value = t.category || 'personal';
+        populateWizCategorySelect(t.category || 'personal');
         document.getElementById('wizRecurrenceSelect').value = targetRec;
         document.getElementById('wizWeeklyDaySelect').value = String(t.recurrenceDayOfWeek ?? defaultDateObj.getDay());
         document.getElementById('wizMonthlyDateSelect').value = String(t.recurrenceMonthDay || '1');
@@ -4895,12 +4966,15 @@
         document.getElementById('btnDeleteTaskInModal').style.display = 'inline-flex';
         setWizEntryMode(isEditingNote ? 'note' : 'task');
       } else {
-        const startAsNote = !!opts.defaultNote;
+        const startAsNote = !!(opts.defaultNote || opts.defaultRecurrence === 'note');
         document.getElementById('wizTitleInput').value = '';
         document.getElementById('wizNotesInput').value = '';
-        catSel.value = (selectedListFilter !== 'all' && selectedListFilter !== 'notes' && selectedListFilter !== 'habits' && selectedListFilter !== 'snoozed' && selectedListFilter !== 'blocked')
-          ? selectedListFilter
-          : (startAsNote ? 'personal' : 'house');
+        const prefCat = (opts.defaultCategory && opts.defaultCategory !== 'all' && appState.categories.some(c => c.id === opts.defaultCategory))
+          ? opts.defaultCategory
+          : ((selectedListFilter !== 'all' && appState.categories.some(c => c.id === selectedListFilter))
+              ? selectedListFilter
+              : (startAsNote ? 'personal' : 'house'));
+        populateWizCategorySelect(prefCat);
         document.getElementById('wizRecurrenceSelect').value = 'none';
         document.getElementById('wizWeeklyDaySelect').value = wizTargetDate ? String(defaultDateObj.getDay()) : '1';
         document.getElementById('wizMonthlyDateSelect').value = String(defaultDateObj.getDate());
@@ -5955,7 +6029,10 @@
     }
 
     // Handle deep-links from the Android Home Screen Widget
-    window.handleWidgetLaunchParams = function(viewMode, editTaskId, openNewTask) {
+    window.handleWidgetLaunchParams = function(viewMode, editTaskId, openNewTask, categoryId) {
+      if (categoryId && (categoryId === 'all' || appState.categories.some(c => c.id === categoryId))) {
+        selectedListFilter = categoryId;
+      }
       if (viewMode === 'notes') {
         switchMainView('tasks');
         setTasksViewSubmode('notes');
@@ -5970,7 +6047,11 @@
       if (editTaskId) {
         setTimeout(() => openTaskWizard({ editTaskId }), 80);
       } else if (openNewTask) {
-        setTimeout(() => openTaskWizard(viewMode === 'notes' ? { defaultRecurrence: 'note' } : {}), 80);
+        setTimeout(() => openTaskWizard({
+          defaultNote: viewMode === 'notes',
+          defaultRecurrence: viewMode === 'notes' ? 'note' : 'none',
+          defaultCategory: categoryId || selectedListFilter
+        }), 80);
       }
     };
 
