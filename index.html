@@ -1534,6 +1534,7 @@
                 </button>
               </div>
               <select id="tasksHeaderCategorySelect" onchange="onTasksHeaderCategoryChange(this.value)" aria-label="Select Category or Create Category" style="padding:7px 11px; border-radius:10px; border:1.5px solid var(--border-strong); background:var(--surface); font-size:0.84rem; font-weight:700; cursor:pointer; max-width:220px;"></select>
+              <button type="button" id="btnDeleteSelectedCategoryHdr" onclick="if(selectedListFilter && selectedListFilter!=='all') deleteCategoryById(selectedListFilter)" title="Delete selected category" style="display:none; padding:6px 9px; font-size:0.8rem; color:#be123c; border-color:#fda4af; background:#fff1f2;">🗑️</button>
             </div>
             <span id="currentListTitle" style="display:none;"></span>
             <button class="btn-primary-add" id="btnMainPanelAdd" onclick="openTaskWizardFromFab()" style="white-space:nowrap; flex-shrink:0;">+ Add Task</button>
@@ -2025,12 +2026,18 @@
           </button>
         </div>
 
-        <!-- Manage Categories -->
+        <!-- Manage Categories (Separate Task Categories vs Note Categories) -->
         <div class="settings-section-card">
-          <div class="settings-card-label">🗂️ Manage Categories</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div class="settings-card-label">🗂️ Manage Categories</div>
+            <div class="hero-segmented-pill" style="padding:3px;">
+              <button type="button" class="hero-seg-btn active" id="btnSettingsCatScopeTasks" onclick="setSettingsCategoriesScope('tasks')" style="padding:4px 9px; font-size:0.74rem;">☑️ Tasks</button>
+              <button type="button" class="hero-seg-btn" id="btnSettingsCatScopeNotes" onclick="setSettingsCategoriesScope('notes')" style="padding:4px 9px; font-size:0.74rem;">📝 Notes</button>
+            </div>
+          </div>
           <div id="settingsCategoriesList" style="display:flex; flex-direction:column; gap:6px; max-height:170px; overflow-y:auto;"></div>
           <div style="display:flex; gap:6px; margin-top:2px;">
-            <input type="text" id="settingsNewCategoryInput" placeholder="New category (e.g. Yard, Finance)..." style="flex:1; border:1px solid var(--border-strong); border-radius:8px; padding:7px 10px; font-size:0.82rem;" onkeydown="if(event.key==='Enter'){event.preventDefault();addCategoryFromSettings();}" />
+            <input type="text" id="settingsNewCategoryInput" placeholder="New category (e.g. Yard, Groceries)..." style="flex:1; border:1px solid var(--border-strong); border-radius:8px; padding:7px 10px; font-size:0.82rem;" onkeydown="if(event.key==='Enter'){event.preventDefault();addCategoryFromSettings();}" />
             <button type="button" onclick="addCategoryFromSettings()" style="font-size:0.8rem; font-weight:700; padding:7px 12px;">+ Add</button>
           </div>
         </div>
@@ -2074,11 +2081,11 @@
 
         <!-- Android Home Screen Widget -->
         <div class="settings-section-card" id="androidApkDownloadSection">
-          <span class="settings-card-label">📱 Android Home Screen Widget (v10)</span>
+          <span class="settings-card-label">📱 Android Home Screen Widget (v11)</span>
           <p style="font-size:0.8rem; color:var(--muted); line-height:1.4;">
-            Install or update the Android app to place the 4-tab <strong>Daily / Weekly / Tasks / Notes</strong> widget (with interactive Category Drop-Down &amp; <strong>+ List</strong> creator) on your home screen wallpaper.
+            Install or update the Android app to place the 4-tab <strong>Daily / Weekly / Tasks / Notes</strong> widget (with separate Task &amp; Note Category Drop-Downs, <strong>+ List</strong> creator, and category deletion) on your home screen wallpaper.
           </p>
-          <a href="./one-minor-one-major.apk?v=10" download="one-minor-one-major.apk" style="text-decoration:none; display:flex; align-items:center; justify-content:center; gap:8px; background:var(--text); color:var(--surface); font-weight:800; font-size:0.84rem; padding:10px 14px; border-radius:10px;">
+          <a href="./one-minor-one-major.apk?v=11" download="one-minor-one-major.apk" style="text-decoration:none; display:flex; align-items:center; justify-content:center; gap:8px; background:var(--text); color:var(--surface); font-weight:800; font-size:0.84rem; padding:10px 14px; border-radius:10px;">
             📲 Download Android Widget App (.apk)
           </a>
         </div>
@@ -2176,6 +2183,41 @@
       { id: 'personal', name: '✨ Personal' }
     ];
 
+    const DEFAULT_NOTE_CATEGORIES = [
+      { id: 'note_general', name: '📝 General' },
+      { id: 'note_lists', name: '🛒 Lists & Shopping' },
+      { id: 'note_ideas', name: '💡 Ideas & Reference' }
+    ];
+
+    function ensureSeparateNoteCategories(st) {
+      if (!st) return;
+      if (!Array.isArray(st.categories)) {
+        st.categories = JSON.parse(JSON.stringify(DEFAULT_CATEGORIES));
+      }
+      if (!Array.isArray(st.noteCategories)) {
+        st.noteCategories = JSON.parse(JSON.stringify(DEFAULT_NOTE_CATEGORIES));
+        // Migrate any existing notes so their category lives in st.noteCategories
+        if (Array.isArray(st.tasks)) {
+          st.tasks.forEach(t => {
+            if (!t || t.recurrence !== 'note') return;
+            if (!t.category || t.category === 'personal' || t.category === 'uncategorized') {
+              t.category = 'note_general';
+            } else if (!st.noteCategories.some(nc => nc.id === t.category)) {
+              const oldTaskCat = st.categories.find(c => c.id === t.category);
+              const newNoteCatId = 'ncat_' + t.category;
+              if (!st.noteCategories.some(nc => nc.id === newNoteCatId)) {
+                st.noteCategories.push({
+                  id: newNoteCatId,
+                  name: oldTaskCat ? oldTaskCat.name : ('📝 ' + t.category)
+                });
+              }
+              t.category = newNoteCatId;
+            }
+          });
+        }
+      }
+    }
+
     function createInitialState() {
       const todayStr = toDateStr(new Date());
       const sunStr = toDateStr(getSundayOfWeek(new Date()));
@@ -2188,7 +2230,7 @@
           if (parsed && Array.isArray(parsed.tasks)) {
             parsed.focusDate = todayStr; // Always open on Today!
             if (!parsed.selectedSunday) parsed.selectedSunday = sunStr;
-            if (!Array.isArray(parsed.categories)) parsed.categories = DEFAULT_CATEGORIES;
+            ensureSeparateNoteCategories(parsed);
             if (!parsed.dayMeta) parsed.dayMeta = {};
             if (!parsed.habitCompletions) parsed.habitCompletions = {};
             return parsed;
@@ -2203,7 +2245,8 @@
         focusDate: todayStr,
         selectedSunday: sunStr,
         weeksCount: 2,
-        categories: DEFAULT_CATEGORIES,
+        categories: JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)),
+        noteCategories: JSON.parse(JSON.stringify(DEFAULT_NOTE_CATEGORIES)),
         tasks: [],
         dayMeta: {}, // { 'YYYY-MM-DD': { lowEnergy: false, preferredCategory: 'all', partialWinMinor: null, partialWinMajor: null } }
         habitCompletions: {} // { 'YYYY-MM-DD_taskId': true }
@@ -3666,19 +3709,21 @@
           dateStr: todayStr
         }));
 
+      ensureSeparateNoteCategories(appState);
+
       const allNotes = appState.tasks
         .filter(t => t.status !== 'completed' && isNoteTask(t))
         .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
         .map(n => {
-          const catObj = appState.categories.find(c => c.id === n.category);
-          const catName = catObj ? catObj.name : '✨ Personal';
+          const catObj = appState.noteCategories.find(c => c.id === n.category) || appState.categories.find(c => c.id === n.category);
+          const catName = catObj ? catObj.name : '📝 General';
           const subParts = ['📝 Note', catName];
           if (n.notes) subParts.push(n.notes);
           return {
             id: n.id,
             title: n.title || '',
             subtitle: subParts.join(' • '),
-            categoryId: n.category || 'personal',
+            categoryId: n.category || 'note_general',
             categoryName: catName,
             done: false,
             dateStr: todayStr
@@ -3686,7 +3731,7 @@
         });
 
       // Legacy 3-tab widget compatibility (< v10): place Notes at the top of `tasks` even when synced from desktop so legacy widgets never force scrolling to the bottom.
-      // Modern 4-tab + Category Drop-Down widgets (v10+) read `tasks_v10`, `notes_v10`, and `categories`.
+      // Modern 4-tab + Category Drop-Down widgets (v10+) read `tasks_v10`, `notes_v10`, `categories`, and `noteCategories`.
       const legacyCombinedTasks = [
         ...allNotes.map(n => ({ ...n, title: `📝 ${n.title}` })),
         ...activeTasks
@@ -3697,6 +3742,7 @@
         todayStr,
         todayHeader: formatFullDayHeading(todayStr),
         categories: appState.categories.map(c => ({ id: c.id, name: c.name })),
+        noteCategories: appState.noteCategories.map(c => ({ id: c.id, name: c.name })),
         daily: {
           habits: todayHabits,
           minor: formatSlotObj(minorTask, 'minor', todayMeta.partialWinMinor),
@@ -3787,8 +3833,32 @@
               }
             }
           } else if (act.type === 'create_category' && act.id && act.name) {
-            if (!appState.categories.some(c => c.id === act.id || c.name.toLowerCase() === act.name.toLowerCase())) {
-              appState.categories.push({ id: act.id, name: act.name });
+            ensureSeparateNoteCategories(appState);
+            const targetArr = (act.scope === 'notes') ? appState.noteCategories : appState.categories;
+            if (!targetArr.some(c => c.id === act.id || c.name.toLowerCase() === act.name.toLowerCase())) {
+              targetArr.push({ id: act.id, name: act.name });
+              changed = true;
+            }
+          } else if (act.type === 'delete_category' && act.id) {
+            ensureSeparateNoteCategories(appState);
+            const isNoteCat = (act.scope === 'notes') || appState.noteCategories.some(c => c.id === act.id);
+            if (isNoteCat) {
+              if (appState.noteCategories.some(c => c.id === act.id)) {
+                appState.noteCategories = appState.noteCategories.filter(c => c.id !== act.id);
+                const fallbackId = (appState.noteCategories[0] && appState.noteCategories[0].id) || 'uncategorized';
+                appState.tasks.forEach(t => {
+                  if (isNoteTask(t) && t.category === act.id) t.category = fallbackId;
+                });
+                if (selectedNoteCategoryFilter === act.id) selectedNoteCategoryFilter = 'all';
+                changed = true;
+              }
+            } else if (appState.categories.some(c => c.id === act.id)) {
+              appState.categories = appState.categories.filter(c => c.id !== act.id);
+              const fallbackId = (appState.categories[0] && appState.categories[0].id) || 'uncategorized';
+              appState.tasks.forEach(t => {
+                if (!isNoteTask(t) && t.category === act.id) t.category = fallbackId;
+              });
+              if (selectedListFilter === act.id) selectedListFilter = 'all';
               changed = true;
             }
           }
@@ -4040,6 +4110,24 @@
     // VIEW 2: MICROSOFT TO DO / GOOGLE TASKS LIST VIEW
     // -----------------------------------------------------
     let tasksViewSubmode = 'tasks'; // 'tasks' | 'notes'
+    let selectedNoteCategoryFilter = 'all'; // Separate category filter for Notes!
+
+    function getActiveCategoryArray(isNoteMode) {
+      ensureSeparateNoteCategories(appState);
+      return isNoteMode ? appState.noteCategories : appState.categories;
+    }
+
+    function getActiveListFilter(isNoteMode) {
+      return isNoteMode ? selectedNoteCategoryFilter : selectedListFilter;
+    }
+
+    function setActiveListFilter(isNoteMode, val) {
+      if (isNoteMode) {
+        selectedNoteCategoryFilter = val || 'all';
+      } else {
+        selectedListFilter = val || 'all';
+      }
+    }
 
     window.setTasksViewSubmode = function(mode) {
       tasksViewSubmode = (mode === 'notes') ? 'notes' : 'tasks';
@@ -4047,6 +4135,7 @@
     };
 
     function renderTaskListView() {
+      ensureSeparateNoteCategories(appState);
       const sidebarEl = document.getElementById('categoriesSidebar');
       const activeRegular = appState.tasks.filter(t => t.status === 'active' && isSchedulableTask(t));
       const activeNotes = appState.tasks.filter(t => t.status !== 'completed' && isNoteTask(t));
@@ -4058,6 +4147,12 @@
 
       const isNotesMode = (tasksViewSubmode === 'notes');
       const modePool = isNotesMode ? activeNotes : activeRegular;
+      const modeCategories = getActiveCategoryArray(isNotesMode);
+      let activeFilter = getActiveListFilter(isNotesMode);
+      if (activeFilter !== 'all' && !modeCategories.some(c => c.id === activeFilter)) {
+        activeFilter = 'all';
+        setActiveListFilter(isNotesMode, 'all');
+      }
 
       // Update Tasks | Notes top segmented switcher & Add button
       const btnSubTasks = document.getElementById('btnTasksSubmodeTasks');
@@ -4072,52 +4167,67 @@
       if (cntNotesEl) cntNotesEl.textContent = String(activeNotes.length);
       if (btnAddEl) btnAddEl.textContent = isNotesMode ? '+ Add Note' : '+ Add Task';
 
+      const allLabel = isNotesMode ? '📋 All Note Categories' : '📋 All Task Categories';
       let catHtml = `
-        <button class="cat-nav-item ${selectedListFilter === 'all' ? 'active' : ''}" onclick="selectTaskListFilter('all')">
-          <span>📋 All Categories</span>
+        <button class="cat-nav-item ${activeFilter === 'all' ? 'active' : ''}" onclick="selectTaskListFilter('all')">
+          <span>${allLabel}</span>
           <span class="cat-count-badge">${modePool.length}</span>
         </button>
       `;
 
-      appState.categories.forEach(c => {
+      modeCategories.forEach(c => {
         const cnt = modePool.filter(t => t.category === c.id).length;
         catHtml += `
-          <button class="cat-nav-item ${selectedListFilter === c.id ? 'active' : ''}" onclick="selectTaskListFilter('${c.id}')">
-            <span>${escapeHtml(c.name)}</span>
-            <span class="cat-count-badge">${cnt}</span>
+          <button class="cat-nav-item ${activeFilter === c.id ? 'active' : ''}" onclick="selectTaskListFilter('${c.id}')">
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(c.name)}</span>
+            <span style="display:inline-flex; align-items:center; gap:5px; flex-shrink:0;">
+              <span class="cat-count-badge">${cnt}</span>
+              <span onclick="event.stopPropagation(); deleteCategoryById('${c.id}', '${isNotesMode ? 'notes' : 'tasks'}')" title="Delete ${escapeHtml(c.name)}" style="font-size:0.74rem; opacity:0.65; padding:1px 4px; border-radius:4px;">✕</span>
+            </span>
           </button>
         `;
       });
 
       catHtml += `
         <button class="cat-nav-item" style="color:var(--primary); margin-top:4px;" onclick="promptNewCategory()">
-          <span>+ New Category List</span>
+          <span>+ New ${isNotesMode ? 'Note' : 'Task'} Category</span>
         </button>
       `;
       sidebarEl.innerHTML = catHtml;
 
-      // Populate Header Category Drop-Down (with item counts + Create New Category option)
+      // Populate Header Category Drop-Down (with item counts + Create / Delete Category options)
       const hdrCatSel = document.getElementById('tasksHeaderCategorySelect');
+      const delHdrBtn = document.getElementById('btnDeleteSelectedCategoryHdr');
+      const activeCatObj = modeCategories.find(c => c.id === activeFilter);
       if (hdrCatSel) {
-        let selHtml = `<option value="all">📋 All Categories (${modePool.length})</option>`;
-        appState.categories.forEach(c => {
+        let selHtml = `<option value="all">${allLabel} (${modePool.length})</option>`;
+        modeCategories.forEach(c => {
           const cnt = modePool.filter(t => t.category === c.id).length;
           selHtml += `<option value="${c.id}">${escapeHtml(c.name)} (${cnt})</option>`;
         });
-        selHtml += `<option value="__create_new__">➕ Create New Category / List...</option>`;
+        selHtml += `<option value="__create_new__">➕ Create New ${isNotesMode ? 'Note' : 'Task'} Category...</option>`;
+        if (activeCatObj) {
+          selHtml += `<option value="__delete_current__">🗑️ Delete "${escapeHtml(activeCatObj.name)}"...</option>`;
+        }
         hdrCatSel.innerHTML = selHtml;
-        hdrCatSel.value = appState.categories.some(c => c.id === selectedListFilter) ? selectedListFilter : 'all';
+        hdrCatSel.value = activeCatObj ? activeFilter : 'all';
+      }
+      if (delHdrBtn) {
+        delHdrBtn.style.display = activeCatObj ? 'inline-flex' : 'none';
+        delHdrBtn.onclick = function() {
+          if (activeCatObj) deleteCategoryById(activeCatObj.id, isNotesMode ? 'notes' : 'tasks');
+        };
       }
 
       // Filter tasks or notes for main panel by selected Category
       let filtered = [];
-      let title = '📋 All Categories';
-      if (selectedListFilter === 'all') {
+      let title = allLabel;
+      if (activeFilter === 'all') {
         filtered = [...modePool];
       } else {
-        const cObj = appState.categories.find(c => c.id === selectedListFilter);
+        const cObj = modeCategories.find(c => c.id === activeFilter);
         title = cObj ? cObj.name : 'Category';
-        filtered = modePool.filter(t => t.category === selectedListFilter);
+        filtered = modePool.filter(t => t.category === activeFilter);
       }
 
       filtered.sort((a, b) => {
@@ -4159,8 +4269,10 @@
     }
 
     function buildTodoRowHtml(task, isCompleted) {
-      const catObj = appState.categories.find(c => c.id === task.category);
-      const catName = catObj ? catObj.name : '✨ Personal';
+      const isNote = isNoteTask(task);
+      const catPool = getActiveCategoryArray(isNote);
+      const catObj = catPool.find(c => c.id === task.category) || appState.categories.find(c => c.id === task.category) || appState.noteCategories.find(c => c.id === task.category);
+      const catName = catObj ? catObj.name : (isNote ? '📝 General' : '✨ Personal');
       const subTotal = Array.isArray(task.subtasks) ? task.subtasks.length : 0;
       const subDone = subTotal > 0 ? task.subtasks.filter(s => s.done).length : 0;
       const effScore = getEffectiveScore(task);
@@ -4168,7 +4280,6 @@
       const bumpBonus = getTaskBumpBonus(task);
       const totalBoost = ageBonus + bumpBonus;
       const recBadge = getRecurrenceBadgeText(task);
-      const isNote = isNoteTask(task);
 
       let statusBadge = '';
       if (isNote && !isCompleted) {
@@ -4778,7 +4889,7 @@
 
     let wizEntryMode = 'task'; // 'task' | 'note'
 
-    window.setWizEntryMode = function(mode) {
+    window.setWizEntryMode = function(mode, preferredCatId) {
       wizEntryMode = (mode === 'note') ? 'note' : 'task';
       const btnTask = document.getElementById('wizModeBtnTask');
       const btnNote = document.getElementById('wizModeBtnNote');
@@ -4792,6 +4903,7 @@
         btnNote.style.color = wizEntryMode === 'note' ? '#ffffff' : 'var(--muted)';
         btnNote.style.boxShadow = wizEntryMode === 'note' ? '0 1px 3px rgba(245, 158, 11, 0.25)' : 'none';
       }
+      populateWizCategorySelect(preferredCatId);
       onWizRecurrenceChange();
     };
 
@@ -4889,43 +5001,82 @@
     function populateWizCategorySelect(selectedId) {
       const catSel = document.getElementById('wizCategorySelect');
       if (!catSel) return;
+      const isNote = (wizEntryMode === 'note');
+      const catArr = getActiveCategoryArray(isNote);
+      const baseOpts = catArr.length > 0
+        ? catArr.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')
+        : `<option value="uncategorized">📋 General (No Category)</option>`;
       catSel.innerHTML =
-        appState.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('') +
-        `<option value="__create_new__">➕ Create New Category / List...</option>`;
-      if (selectedId && appState.categories.some(c => c.id === selectedId)) {
+        baseOpts +
+        `<option value="__create_new__">➕ Create New ${isNote ? 'Note' : 'Task'} Category...</option>` +
+        (catArr.length > 0 ? `<option value="__delete_current__">🗑️ Delete a ${isNote ? 'Note' : 'Task'} Category...</option>` : '');
+      if (selectedId && catArr.some(c => c.id === selectedId)) {
         catSel.value = selectedId;
-      } else if (appState.categories.length > 0) {
-        catSel.value = appState.categories[0].id;
+      } else {
+        const curFilter = getActiveListFilter(isNote);
+        if (curFilter && curFilter !== 'all' && catArr.some(c => c.id === curFilter)) {
+          catSel.value = curFilter;
+        } else if (catArr.length > 0) {
+          catSel.value = catArr[0].id;
+        } else {
+          catSel.value = 'uncategorized';
+        }
       }
     }
 
     window.onWizCategorySelectChange = function(selEl) {
-      if (!selEl || selEl.value !== '__create_new__') return;
-      const name = prompt('Enter name for new Category / List (e.g. "🛒 Groceries", "💡 Project Ideas"):');
+      if (!selEl) return;
+      const isNote = (wizEntryMode === 'note');
+      const catArr = getActiveCategoryArray(isNote);
+      const scope = isNote ? 'notes' : 'tasks';
+      if (selEl.value === '__delete_current__') {
+        const curFilter = getActiveListFilter(isNote);
+        const targetId = (curFilter !== 'all' && catArr.some(c => c.id === curFilter))
+          ? curFilter
+          : (catArr[0] && catArr[0].id);
+        if (targetId) {
+          deleteCategoryById(targetId, scope);
+        }
+        populateWizCategorySelect();
+        return;
+      }
+      if (selEl.value !== '__create_new__') return;
+      const name = prompt(`Enter name for new ${isNote ? 'Note' : 'Task'} Category / List (e.g. "${isNote ? '🛒 Groceries, 💡 Ideas' : '🏠 House, 💼 Work'}"):`);
       if (!name || !name.trim()) {
-        selEl.value = (appState.categories[0] && appState.categories[0].id) || 'personal';
+        selEl.value = (catArr[0] && catArr[0].id) || 'uncategorized';
         return;
       }
       const raw = name.trim();
       const hasEmoji = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(raw);
-      const id = 'cat_' + Date.now();
-      appState.categories.push({ id, name: hasEmoji ? raw : ('📁 ' + raw) });
+      const id = (isNote ? 'ncat_' : 'cat_') + Date.now();
+      catArr.push({ id, name: hasEmoji ? raw : ((isNote ? '📝 ' : '📁 ') + raw) });
       persistAndSync();
       populateWizCategorySelect(id);
     };
 
     window.onTasksHeaderCategoryChange = function(val) {
+      const isNote = (tasksViewSubmode === 'notes');
+      const catArr = getActiveCategoryArray(isNote);
+      const curFilter = getActiveListFilter(isNote);
+      if (val === '__delete_current__') {
+        if (curFilter && curFilter !== 'all') {
+          deleteCategoryById(curFilter, isNote ? 'notes' : 'tasks');
+        } else {
+          renderTaskListView();
+        }
+        return;
+      }
       if (val === '__create_new__') {
-        const name = prompt('Enter name for new Category / List (e.g. "🛒 Groceries", "💡 Project Ideas"):');
+        const name = prompt(`Enter name for new ${isNote ? 'Note' : 'Task'} Category / List (e.g. "${isNote ? '🛒 Groceries, 💡 Ideas' : '🏠 House, 💼 Work'}"):`);
         if (!name || !name.trim()) {
           renderTaskListView();
           return;
         }
         const raw = name.trim();
         const hasEmoji = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(raw);
-        const id = 'cat_' + Date.now();
-        appState.categories.push({ id, name: hasEmoji ? raw : ('📁 ' + raw) });
-        selectedListFilter = id;
+        const id = (isNote ? 'ncat_' : 'cat_') + Date.now();
+        catArr.push({ id, name: hasEmoji ? raw : ((isNote ? '📝 ' : '📁 ') + raw) });
+        setActiveListFilter(isNote, id);
         persistAndSync();
         return;
       }
@@ -4936,10 +5087,6 @@
       wizEditingTaskId = opts.editTaskId || null;
       wizTargetDate = opts.targetDate || null;
       populateMonthlyDateOptions();
-
-      // Populate Category select
-      const catSel = document.getElementById('wizCategorySelect');
-      populateWizCategorySelect();
 
       const defaultDateObj = parseDateStr(wizTargetDate || appState.focusDate || toDateStr(new Date()));
 
@@ -4952,7 +5099,6 @@
           : (t.recurrence || 'none');
         document.getElementById('wizTitleInput').value = t.title || '';
         document.getElementById('wizNotesInput').value = t.notes || '';
-        populateWizCategorySelect(t.category || 'personal');
         document.getElementById('wizRecurrenceSelect').value = targetRec;
         document.getElementById('wizWeeklyDaySelect').value = String(t.recurrenceDayOfWeek ?? defaultDateObj.getDay());
         document.getElementById('wizMonthlyDateSelect').value = String(t.recurrenceMonthDay || '1');
@@ -4964,17 +5110,18 @@
         setWizAnswer('energy', t.energy || 'low');
         wizTempSubtasks = JSON.parse(JSON.stringify(t.subtasks || []));
         document.getElementById('btnDeleteTaskInModal').style.display = 'inline-flex';
-        setWizEntryMode(isEditingNote ? 'note' : 'task');
+        setWizEntryMode(isEditingNote ? 'note' : 'task', t.category);
       } else {
         const startAsNote = !!(opts.defaultNote || opts.defaultRecurrence === 'note');
         document.getElementById('wizTitleInput').value = '';
         document.getElementById('wizNotesInput').value = '';
-        const prefCat = (opts.defaultCategory && opts.defaultCategory !== 'all' && appState.categories.some(c => c.id === opts.defaultCategory))
+        const catArr = getActiveCategoryArray(startAsNote);
+        const curFilter = getActiveListFilter(startAsNote);
+        const prefCat = (opts.defaultCategory && opts.defaultCategory !== 'all' && catArr.some(c => c.id === opts.defaultCategory))
           ? opts.defaultCategory
-          : ((selectedListFilter !== 'all' && appState.categories.some(c => c.id === selectedListFilter))
-              ? selectedListFilter
-              : (startAsNote ? 'personal' : 'house'));
-        populateWizCategorySelect(prefCat);
+          : ((curFilter !== 'all' && catArr.some(c => c.id === curFilter))
+              ? curFilter
+              : (catArr[0] ? catArr[0].id : 'uncategorized'));
         document.getElementById('wizRecurrenceSelect').value = 'none';
         document.getElementById('wizWeeklyDaySelect').value = wizTargetDate ? String(defaultDateObj.getDay()) : '1';
         document.getElementById('wizMonthlyDateSelect').value = String(defaultDateObj.getDate());
@@ -4986,7 +5133,7 @@
         setWizAnswer('energy', 'low');
         wizTempSubtasks = [];
         document.getElementById('btnDeleteTaskInModal').style.display = 'none';
-        setWizEntryMode(startAsNote ? 'note' : 'task');
+        setWizEntryMode(startAsNote ? 'note' : 'task', prefCat);
       }
 
       renderWizSubtasks();
@@ -5280,7 +5427,8 @@
     // 9. LIST VIEW & WEEKLY VIEW HELPERS
     // =====================================================
     window.selectTaskListFilter = function(filterId) {
-      selectedListFilter = filterId;
+      const isNote = (tasksViewSubmode === 'notes');
+      setActiveListFilter(isNote, filterId);
       renderTaskListView();
     };
 
@@ -5290,11 +5438,15 @@
     };
 
     window.promptNewCategory = function() {
-      const name = prompt('Enter new Category / List name (e.g. Yard, Kids, Finance):');
+      const isNote = (tasksViewSubmode === 'notes');
+      const catArr = getActiveCategoryArray(isNote);
+      const name = prompt(`Enter new ${isNote ? 'Note' : 'Task'} Category / List name (e.g. ${isNote ? 'Groceries, Ideas, Reference' : 'Yard, Kids, Finance'}):`);
       if (!name || !name.trim()) return;
-      const id = 'cat_' + Date.now();
-      appState.categories.push({ id, name: '📁 ' + name.trim() });
-      selectedListFilter = id;
+      const raw = name.trim();
+      const hasEmoji = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(raw);
+      const id = (isNote ? 'ncat_' : 'cat_') + Date.now();
+      catArr.push({ id, name: hasEmoji ? raw : ((isNote ? '📝 ' : '📁 ') + raw) });
+      setActiveListFilter(isNote, id);
       persistAndSync();
     };
 
@@ -5889,18 +6041,38 @@
       }
     };
 
+    let settingsCategoriesScope = 'tasks'; // 'tasks' | 'notes'
+
+    window.setSettingsCategoriesScope = function(scope) {
+      settingsCategoriesScope = (scope === 'notes') ? 'notes' : 'tasks';
+      renderSettingsCategoriesList();
+    };
+
     function renderSettingsCategoriesList() {
+      ensureSeparateNoteCategories(appState);
       const listEl = document.getElementById('settingsCategoriesList');
       if (!listEl) return;
-      listEl.innerHTML = appState.categories.map(c => {
-        const itemCount = appState.tasks.filter(t => t.status !== 'completed' && t.category === c.id).length;
-        const canDelete = appState.categories.length > 1;
+      const isNoteScope = (settingsCategoriesScope === 'notes');
+      const btnT = document.getElementById('btnSettingsCatScopeTasks');
+      const btnN = document.getElementById('btnSettingsCatScopeNotes');
+      const inpEl = document.getElementById('settingsNewCategoryInput');
+      if (btnT) btnT.classList.toggle('active', !isNoteScope);
+      if (btnN) btnN.classList.toggle('active', isNoteScope);
+      if (inpEl) inpEl.placeholder = isNoteScope ? 'New note category (e.g. Groceries, Ideas)...' : 'New task category (e.g. Yard, Finance)...';
+
+      const catArr = isNoteScope ? appState.noteCategories : appState.categories;
+      if (catArr.length === 0) {
+        listEl.innerHTML = `<div style="font-size:0.8rem; color:var(--muted); padding:6px 4px;">No ${isNoteScope ? 'note' : 'task'} categories yet. Type a name below and click <strong>+ Add</strong> to create one.</div>`;
+        return;
+      }
+      listEl.innerHTML = catArr.map(c => {
+        const itemCount = appState.tasks.filter(t => t.status !== 'completed' && (isNoteScope ? isNoteTask(t) : !isNoteTask(t)) && t.category === c.id).length;
         return `
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; background:var(--surface); border:1px solid var(--border); border-radius:9px; padding:6px 10px;">
             <span style="font-size:0.84rem; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(c.name)} <span style="font-size:0.74rem; color:var(--muted); font-weight:600;">(${itemCount})</span></span>
             <div style="display:flex; gap:4px; flex-shrink:0;">
-              <button type="button" onclick="renameCategoryById('${c.id}')" style="font-size:0.74rem; padding:4px 8px;">✎ Rename</button>
-              ${canDelete ? `<button type="button" onclick="deleteCategoryById('${c.id}')" style="font-size:0.74rem; padding:4px 8px; color:#be123c; border-color:#fda4af;">🗑️</button>` : ''}
+              <button type="button" onclick="renameCategoryById('${c.id}', '${settingsCategoriesScope}')" style="font-size:0.74rem; padding:4px 8px;">✎ Rename</button>
+              <button type="button" onclick="deleteCategoryById('${c.id}', '${settingsCategoriesScope}')" style="font-size:0.74rem; padding:4px 8px; color:#be123c; border-color:#fda4af;">🗑️</button>
             </div>
           </div>
         `;
@@ -5908,19 +6080,25 @@
     }
 
     window.addCategoryFromSettings = function() {
+      ensureSeparateNoteCategories(appState);
       const inp = document.getElementById('settingsNewCategoryInput');
       if (!inp || !inp.value.trim()) return;
+      const isNoteScope = (settingsCategoriesScope === 'notes');
+      const catArr = isNoteScope ? appState.noteCategories : appState.categories;
       const raw = inp.value.trim();
       const hasEmoji = /^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(raw);
-      const id = 'cat_' + Date.now();
-      appState.categories.push({ id, name: hasEmoji ? raw : ('📁 ' + raw) });
+      const id = (isNoteScope ? 'ncat_' : 'cat_') + Date.now();
+      catArr.push({ id, name: hasEmoji ? raw : ((isNoteScope ? '📝 ' : '📁 ') + raw) });
       inp.value = '';
       persistAndSync();
       renderSettingsCategoriesList();
     };
 
-    window.renameCategoryById = function(catId) {
-      const cat = appState.categories.find(c => c.id === catId);
+    window.renameCategoryById = function(catId, explicitScope) {
+      ensureSeparateNoteCategories(appState);
+      const isNoteScope = (explicitScope || settingsCategoriesScope) === 'notes' || appState.noteCategories.some(c => c.id === catId);
+      const catArr = isNoteScope ? appState.noteCategories : appState.categories;
+      const cat = catArr.find(c => c.id === catId);
       if (!cat) return;
       const next = prompt('Rename category:', cat.name);
       if (!next || !next.trim()) return;
@@ -5929,17 +6107,33 @@
       renderSettingsCategoriesList();
     };
 
-    window.deleteCategoryById = function(catId) {
-      if (appState.categories.length <= 1) return;
-      const cat = appState.categories.find(c => c.id === catId);
+    window.deleteCategoryById = function(catId, explicitScope) {
+      ensureSeparateNoteCategories(appState);
+      const isNoteScope = explicitScope
+        ? (explicitScope === 'notes')
+        : (appState.noteCategories.some(c => c.id === catId) && !appState.categories.some(c => c.id === catId));
+      const catArr = isNoteScope ? appState.noteCategories : appState.categories;
+      const cat = catArr.find(c => c.id === catId);
       if (!cat) return;
-      const fallbackCat = appState.categories.find(c => c.id !== catId) || appState.categories[0];
-      if (!confirm(`Delete "${cat.name}"? Any tasks or notes in it will move to "${fallbackCat.name}".`)) return;
+      const fallbackCat = catArr.find(c => c.id !== catId) || null;
+      const kindLabel = isNoteScope ? 'notes' : 'tasks';
+      const msg = fallbackCat
+        ? `Delete "${cat.name}"? Any ${kindLabel} in it will move to "${fallbackCat.name}".`
+        : `Delete "${cat.name}"? Any ${kindLabel} in it will become uncategorized (still visible under "All Categories").`;
+      if (!confirm(msg)) return;
+      const fallbackId = fallbackCat ? fallbackCat.id : 'uncategorized';
       appState.tasks.forEach(t => {
-        if (t.category === catId) t.category = fallbackCat.id;
+        if ((isNoteScope ? isNoteTask(t) : !isNoteTask(t)) && t.category === catId) {
+          t.category = fallbackId;
+        }
       });
-      appState.categories = appState.categories.filter(c => c.id !== catId);
-      if (selectedListFilter === catId) selectedListFilter = 'all';
+      if (isNoteScope) {
+        appState.noteCategories = appState.noteCategories.filter(c => c.id !== catId);
+        if (selectedNoteCategoryFilter === catId) selectedNoteCategoryFilter = 'all';
+      } else {
+        appState.categories = appState.categories.filter(c => c.id !== catId);
+        if (selectedListFilter === catId) selectedListFilter = 'all';
+      }
       persistAndSync();
       renderSettingsCategoriesList();
     };
@@ -6030,13 +6224,17 @@
 
     // Handle deep-links from the Android Home Screen Widget
     window.handleWidgetLaunchParams = function(viewMode, editTaskId, openNewTask, categoryId) {
-      if (categoryId && (categoryId === 'all' || appState.categories.some(c => c.id === categoryId))) {
-        selectedListFilter = categoryId;
-      }
+      ensureSeparateNoteCategories(appState);
       if (viewMode === 'notes') {
+        if (categoryId && (categoryId === 'all' || appState.noteCategories.some(c => c.id === categoryId))) {
+          selectedNoteCategoryFilter = categoryId;
+        }
         switchMainView('tasks');
         setTasksViewSubmode('notes');
       } else if (viewMode === 'tasks') {
+        if (categoryId && (categoryId === 'all' || appState.categories.some(c => c.id === categoryId))) {
+          selectedListFilter = categoryId;
+        }
         switchMainView('tasks');
         setTasksViewSubmode('tasks');
       } else if (viewMode === 'weekly') {
@@ -6050,7 +6248,7 @@
         setTimeout(() => openTaskWizard({
           defaultNote: viewMode === 'notes',
           defaultRecurrence: viewMode === 'notes' ? 'note' : 'none',
-          defaultCategory: categoryId || selectedListFilter
+          defaultCategory: categoryId || (viewMode === 'notes' ? selectedNoteCategoryFilter : selectedListFilter)
         }), 80);
       }
     };

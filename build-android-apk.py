@@ -131,8 +131,8 @@ def generate_project_files():
         f"""<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="{PACKAGE_NAME}"
-    android:versionCode="10"
-    android:versionName="10.0">
+    android:versionCode="11"
+    android:versionName="11.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -984,6 +984,14 @@ public class WidgetDataStore {{
                     if (c != null) catMap.put(c.optString("id", ""), c.optString("name", "✨ Personal"));
                 }}
             }}
+            JSONArray noteCategories = state.optJSONArray("noteCategories");
+            Map<String, String> noteCatMap = new HashMap<>();
+            if (noteCategories != null) {{
+                for (int i = 0; i < noteCategories.length(); i++) {{
+                    JSONObject c = noteCategories.optJSONObject(i);
+                    if (c != null) noteCatMap.put(c.optString("id", ""), c.optString("name", "📝 General"));
+                }}
+            }}
 
             SimpleDateFormat dfIso = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
             SimpleDateFormat dfShort = new SimpleDateFormat("MMM d", Locale.US);
@@ -1156,9 +1164,11 @@ public class WidgetDataStore {{
                     }}
                 }} else if ("note".equals(rec)) {{
                     if (!"completed".equals(status)) {{
-                        String catId = t.optString("category", "personal");
-                        if (catId.isEmpty()) catId = "personal";
-                        String catName = catMap.containsKey(catId) ? catMap.get(catId) : "✨ Personal";
+                        String catId = t.optString("category", "note_general");
+                        if (catId.isEmpty() || "personal".equals(catId)) catId = "note_general";
+                        String catName = noteCatMap.containsKey(catId)
+                            ? noteCatMap.get(catId)
+                            : (catMap.containsKey(catId) ? catMap.get(catId) : "📝 General");
                         String notesTxt = t.optString("notes", "");
                         JSONObject nObj = new JSONObject();
                         nObj.put("id", id);
@@ -1232,7 +1242,7 @@ public class WidgetDataStore {{
             daily.put("major", majorSlot);
 
             JSONArray catsOut = new JSONArray();
-            if (categories != null && categories.length() > 0) {{
+            if (categories != null) {{
                 for (int i = 0; i < categories.length(); i++) {{
                     JSONObject c = categories.optJSONObject(i);
                     if (c != null) {{
@@ -1258,11 +1268,37 @@ public class WidgetDataStore {{
                 }}
             }}
 
+            JSONArray noteCatsOut = new JSONArray();
+            if (noteCategories != null) {{
+                for (int i = 0; i < noteCategories.length(); i++) {{
+                    JSONObject c = noteCategories.optJSONObject(i);
+                    if (c != null) {{
+                        JSONObject cCopy = new JSONObject();
+                        cCopy.put("id", c.optString("id", ""));
+                        cCopy.put("name", c.optString("name", "📝 Note List"));
+                        noteCatsOut.put(cCopy);
+                    }}
+                }}
+            }} else {{
+                String[][] defNoteCats = new String[][] {{
+                    {{ "note_general", "📝 General" }},
+                    {{ "note_lists", "🛒 Lists & Shopping" }},
+                    {{ "note_ideas", "💡 Ideas & Reference" }}
+                }};
+                for (String[] dnc : defNoteCats) {{
+                    JSONObject cCopy = new JSONObject();
+                    cCopy.put("id", dnc[0]);
+                    cCopy.put("name", dnc[1]);
+                    noteCatsOut.put(cCopy);
+                }}
+            }}
+
             JSONObject snap = new JSONObject();
             snap.put("updatedAt", System.currentTimeMillis());
             snap.put("todayStr", tStr);
             snap.put("todayHeader", new SimpleDateFormat("EEEE, MMM d", Locale.US).format(new Date()));
             snap.put("categories", catsOut);
+            snap.put("noteCategories", noteCatsOut);
             snap.put("daily", daily);
             snap.put("weekly", weeklyDays);
             snap.put("tasks_v10", activeTasks);
@@ -1631,10 +1667,12 @@ public class WidgetDataStore {{
             if (onDone != null) onDone.run();
             return;
         }}
-        final String catId = "cat_" + System.currentTimeMillis();
+        final boolean isNotesScope = "notes".equals(tab);
+        final String catKey = isNotesScope ? "noteCategories" : "categories";
+        final String catId = (isNotesScope ? "ncat_" : "cat_") + System.currentTimeMillis();
         final boolean startsWithEmoji = Character.getType(clean.codePointAt(0)) == Character.OTHER_SYMBOL
             || clean.codePointAt(0) > 0x2000;
-        final String formattedName = startsWithEmoji ? clean : ("📁 " + clean);
+        final String formattedName = startsWithEmoji ? clean : ((isNotesScope ? "📝 " : "📁 ") + clean);
 
         synchronized (LOCK) {{
             SharedPreferences p = prefs(ctx);
@@ -1645,10 +1683,10 @@ public class WidgetDataStore {{
             if (stateRaw != null && !stateRaw.isEmpty()) {{
                 try {{
                     JSONObject state = new JSONObject(stateRaw);
-                    JSONArray cats = state.optJSONArray("categories");
+                    JSONArray cats = state.optJSONArray(catKey);
                     if (cats == null) {{
                         cats = new JSONArray();
-                        state.put("categories", cats);
+                        state.put(catKey, cats);
                     }}
                     JSONObject newCat = new JSONObject();
                     newCat.put("id", catId);
@@ -1664,10 +1702,10 @@ public class WidgetDataStore {{
             try {{
                 JSONObject snap = getSnapshot(ctx);
                 if (snap != null) {{
-                    JSONArray cats = snap.optJSONArray("categories");
+                    JSONArray cats = snap.optJSONArray(catKey);
                     if (cats == null) {{
                         cats = new JSONArray();
-                        snap.put("categories", cats);
+                        snap.put(catKey, cats);
                     }}
                     JSONObject newCat = new JSONObject();
                     newCat.put("id", catId);
@@ -1680,7 +1718,7 @@ public class WidgetDataStore {{
             }} catch (Exception ignored) {{}}
 
             // 3. Select new category for current tab and close dropdown
-            String selKey = "notes".equals(tab) ? KEY_SELECTED_CAT_NOTES : KEY_SELECTED_CAT_TASKS;
+            String selKey = isNotesScope ? KEY_SELECTED_CAT_NOTES : KEY_SELECTED_CAT_TASKS;
             ed.putString(selKey, catId);
             ed.putBoolean(KEY_CAT_DROPDOWN_OPEN, false);
 
@@ -1689,8 +1727,125 @@ public class WidgetDataStore {{
                 JSONArray q = new JSONArray(p.getString(KEY_PENDING_ACTIONS, "[]"));
                 JSONObject act = new JSONObject();
                 act.put("type", "create_category");
+                act.put("scope", isNotesScope ? "notes" : "tasks");
                 act.put("id", catId);
                 act.put("name", formattedName);
+                act.put("ts", System.currentTimeMillis());
+                q.put(act);
+                ed.putString(KEY_PENDING_ACTIONS, q.toString());
+                ed.putBoolean(KEY_NEEDS_FIREBASE_PUSH, true);
+            }} catch (Exception ignored) {{}}
+
+            ed.commit();
+        }}
+
+        MainActivity.notifyWidgetActionFromBackground();
+
+        new Thread(new Runnable() {{
+            @Override
+            public void run() {{
+                try {{
+                    pushLocalStateToFirebaseNow(ctx);
+                }} finally {{
+                    if (onDone != null) {{
+                        new Handler(Looper.getMainLooper()).post(onDone);
+                    }}
+                }}
+            }}
+        }}).start();
+    }}
+
+    public static void deleteCategoryFromWidget(final Context ctx, final String catId, final String tab, final Runnable onDone) {{
+        if (catId == null || catId.isEmpty() || "all".equals(catId)) {{
+            if (onDone != null) onDone.run();
+            return;
+        }}
+        final boolean isNotesScope = "notes".equals(tab);
+        final String catKey = isNotesScope ? "noteCategories" : "categories";
+
+        synchronized (LOCK) {{
+            SharedPreferences p = prefs(ctx);
+            SharedPreferences.Editor ed = p.edit();
+
+            // 1. Update KEY_STATE_JSON
+            String stateRaw = p.getString(KEY_STATE_JSON, "");
+            JSONObject updatedState = null;
+            if (stateRaw != null && !stateRaw.isEmpty()) {{
+                try {{
+                    updatedState = new JSONObject(stateRaw);
+                    JSONArray cats = updatedState.optJSONArray(catKey);
+                    JSONArray remainingCats = new JSONArray();
+                    String fallbackId = "uncategorized";
+                    if (cats != null) {{
+                        for (int i = 0; i < cats.length(); i++) {{
+                            JSONObject c = cats.optJSONObject(i);
+                            if (c != null && !catId.equals(c.optString("id", ""))) {{
+                                remainingCats.put(c);
+                                if ("uncategorized".equals(fallbackId)) {{
+                                    fallbackId = c.optString("id", "uncategorized");
+                                }}
+                            }}
+                        }}
+                    }}
+                    updatedState.put(catKey, remainingCats);
+                    JSONArray tasks = updatedState.optJSONArray("tasks");
+                    if (tasks != null) {{
+                        for (int i = 0; i < tasks.length(); i++) {{
+                            JSONObject t = tasks.optJSONObject(i);
+                            if (t == null) continue;
+                            boolean isNoteItem = "note".equals(t.optString("recurrence", "none"));
+                            if (isNoteItem == isNotesScope && catId.equals(t.optString("category", ""))) {{
+                                t.put("category", fallbackId);
+                            }}
+                        }}
+                    }}
+                    updatedState.put("updatedAt", System.currentTimeMillis());
+                    updatedState.put("changeId", "chg_w_" + System.currentTimeMillis());
+                }} catch (Exception ignored) {{}}
+            }}
+
+            // 2. Rebuild or update KEY_SNAPSHOT_JSON
+            try {{
+                JSONObject snap = (updatedState != null) ? buildFallbackSnapshotFromState(updatedState) : getSnapshot(ctx);
+                if (snap != null) {{
+                    if (updatedState == null) {{
+                        JSONArray cats = snap.optJSONArray(catKey);
+                        JSONArray remainingCats = new JSONArray();
+                        if (cats != null) {{
+                            for (int i = 0; i < cats.length(); i++) {{
+                                JSONObject c = cats.optJSONObject(i);
+                                if (c != null && !catId.equals(c.optString("id", ""))) {{
+                                    remainingCats.put(c);
+                                }}
+                            }}
+                        }}
+                        snap.put(catKey, remainingCats);
+                    }} else {{
+                        updatedState.put("widgetSnapshot", snap);
+                    }}
+                    snap.put("updatedAt", System.currentTimeMillis());
+                    ed.putString(KEY_SNAPSHOT_JSON, snap.toString());
+                    ed.putString(KEY_SNAPSHOT_SIG, computeSnapshotSignature(snap, getActiveTab(ctx)));
+                }}
+                if (updatedState != null) {{
+                    ed.putString(KEY_STATE_JSON, updatedState.toString());
+                }}
+            }} catch (Exception ignored) {{}}
+
+            // 3. Reset selected category filter if it was the deleted category
+            String selKey = isNotesScope ? KEY_SELECTED_CAT_NOTES : KEY_SELECTED_CAT_TASKS;
+            if (catId.equals(p.getString(selKey, "all"))) {{
+                ed.putString(selKey, "all");
+            }}
+            ed.putBoolean(KEY_CAT_DROPDOWN_OPEN, false);
+
+            // 4. Queue pending action for WebView
+            try {{
+                JSONArray q = new JSONArray(p.getString(KEY_PENDING_ACTIONS, "[]"));
+                JSONObject act = new JSONObject();
+                act.put("type", "delete_category");
+                act.put("scope", isNotesScope ? "notes" : "tasks");
+                act.put("id", catId);
                 act.put("ts", System.currentTimeMillis());
                 q.put(act);
                 ed.putString(KEY_PENDING_ACTIONS, q.toString());
@@ -1927,6 +2082,32 @@ public class PlannerWidgetProvider extends AppWidgetProvider {{
                 dlgIntent.putExtra(EXTRA_TAB, WidgetDataStore.getActiveTab(context));
                 dlgIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 context.startActivity(dlgIntent);
+            }} else if ("delete_category".equals(clickMode)) {{
+                final String catId = intent.getStringExtra(EXTRA_ITEM_ID);
+                final String activeTab = WidgetDataStore.getActiveTab(context);
+                if (catId != null && !catId.isEmpty() && !"all".equals(catId)) {{
+                    final PendingResult pr = goAsync();
+                    final AtomicBoolean finished = new AtomicBoolean(false);
+                    final Runnable finishSafe = new Runnable() {{
+                        @Override
+                        public void run() {{
+                            if (finished.compareAndSet(false, true) && pr != null) {{
+                                try {{ pr.finish(); }} catch (Exception ignored) {{}}
+                            }}
+                        }}
+                    }};
+                    MAIN_HANDLER.postDelayed(finishSafe, 8000);
+                    WidgetDataStore.deleteCategoryFromWidget(context, catId, activeTab, new Runnable() {{
+                        @Override
+                        public void run() {{
+                            bumpAdapterBindSalt();
+                            updateAllWidgets(context, true);
+                            finishSafe.run();
+                        }}
+                    }});
+                    bumpAdapterBindSalt();
+                    updateAllWidgets(context, true);
+                }}
             }} else if ("toggle".equals(clickMode)) {{
                 String itemType = intent.getStringExtra(EXTRA_ITEM_TYPE);
                 String itemId = intent.getStringExtra(EXTRA_ITEM_ID);
@@ -2106,8 +2287,13 @@ public class PlannerWidgetProvider extends AppWidgetProvider {{
             rv.setViewVisibility(R.id.widget_category_bar, showCatBar ? View.VISIBLE : View.GONE);
             String selectedCatId = WidgetDataStore.getSelectedCategory(context, activeTab);
             if (showCatBar) {{
-                String catLabel = "📋 All Categories";
-                JSONArray catsArr = (snap != null) ? snap.optJSONArray("categories") : null;
+                boolean isNotesTab = "notes".equals(activeTab);
+                String catLabel = isNotesTab ? "📋 All Note Lists" : "📋 All Task Lists";
+                JSONArray catsArr = null;
+                if (snap != null) {{
+                    catsArr = isNotesTab ? snap.optJSONArray("noteCategories") : snap.optJSONArray("categories");
+                    if (catsArr == null) catsArr = snap.optJSONArray("categories");
+                }}
                 if (!"all".equals(selectedCatId) && catsArr != null) {{
                     boolean foundCat = false;
                     for (int cIdx = 0; cIdx < catsArr.length(); cIdx++) {{
@@ -2459,9 +2645,10 @@ public class PlannerWidgetService extends RemoteViewsService {{
                 if (items == null) {{
                     items = isNotesTab ? snap.optJSONArray("notes") : snap.optJSONArray("tasks");
                 }}
-                JSONArray categories = snap.optJSONArray("categories");
+                JSONArray categories = isNotesTab ? snap.optJSONArray("noteCategories") : snap.optJSONArray("categories");
+                if (categories == null) categories = snap.optJSONArray("categories");
                 String selectedCat = WidgetDataStore.getSelectedCategory(context, tab);
-                String selectedCatName = "📋 All Categories";
+                String selectedCatName = isNotesTab ? "📋 All Note Lists" : "📋 All Task Lists";
 
                 if (!"all".equals(selectedCat) && categories != null) {{
                     boolean exists = false;
@@ -2476,17 +2663,17 @@ public class PlannerWidgetService extends RemoteViewsService {{
                     if (!exists) selectedCat = "all";
                 }}
 
-                // 1. If the user tapped the Category Drop-Down on the widget, show the expandable Category selector + Create Category option at the top!
+                // 1. If the user tapped the Category Drop-Down on the widget, show the expandable Category selector + Create/Delete Category options at the top!
                 if (WidgetDataStore.isCategoryDropdownOpen(context)) {{
                     int totalItems = (items != null) ? items.length() : 0;
-                    next.add(RowEntry.header("🔽 SELECT CATEGORY / LIST", 0xFF1D4ED8, next.size()));
+                    next.add(RowEntry.header(isNotesTab ? "🔽 SELECT NOTE CATEGORY / LIST" : "🔽 SELECT TASK CATEGORY / LIST", 0xFF1D4ED8, next.size()));
                     boolean allActive = "all".equals(selectedCat);
                     next.add(RowEntry.item(
                         "cat_select",
                         "all",
                         todayStr,
-                        (allActive ? "✓ " : "") + "📋 All Categories (" + totalItems + ")",
-                        isNotesTab ? "Show notes from all lists" : "Show tasks from all lists",
+                        (allActive ? "✓ " : "") + (isNotesTab ? "📋 All Note Lists" : "📋 All Task Lists") + " (" + totalItems + ")",
+                        isNotesTab ? "Show notes from all note lists" : "Show tasks from all task lists",
                         allActive,
                         false,
                         next.size()
@@ -2525,12 +2712,25 @@ public class PlannerWidgetService extends RemoteViewsService {{
                         "cat_create",
                         "__new__",
                         todayStr,
-                        "➕ Create New Category / List...",
-                        "Tap to add a custom category for your notes & tasks",
+                        "➕ Create or Manage Categories / Lists...",
+                        "Tap to add or delete any category",
                         false,
                         false,
                         next.size()
                     ));
+
+                    if (!"all".equals(selectedCat)) {{
+                        next.add(RowEntry.item(
+                            "cat_delete",
+                            selectedCat,
+                            todayStr,
+                            "🗑️ Delete \"" + selectedCatName + "\" List",
+                            "Tap to remove this category",
+                            false,
+                            false,
+                            next.size()
+                        ));
+                    }}
                 }}
 
                 // 2. Filter items for the selected category and render them
@@ -2632,19 +2832,22 @@ public class PlannerWidgetService extends RemoteViewsService {{
             String safeTitle = r.title != null ? r.title : "";
             boolean isCatSelect = "cat_select".equals(r.itemType);
             boolean isCatCreate = "cat_create".equals(r.itemType);
+            boolean isCatDelete = "cat_delete".equals(r.itemType);
 
-            if (!isCatSelect && !isCatCreate && r.done && !safeTitle.isEmpty()) {{
+            if (!isCatSelect && !isCatCreate && !isCatDelete && r.done && !safeTitle.isEmpty()) {{
                 SpannableString span = new SpannableString(safeTitle);
                 span.setSpan(new StrikethroughSpan(), 0, safeTitle.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 rv.setTextViewText(R.id.row_item_title, span);
             }} else {{
                 rv.setTextViewText(R.id.row_item_title, safeTitle);
             }}
-            int titleColor = isCatCreate
-                ? 0xFF1D4ED8
-                : (isCatSelect
-                    ? (r.done ? 0xFF1D4ED8 : 0xFF0F172A)
-                    : (r.empty ? 0xFF94A3B8 : (r.done ? 0xFF64748B : 0xFF0F172A)));
+            int titleColor = isCatDelete
+                ? 0xFFBE123C
+                : (isCatCreate
+                    ? 0xFF1D4ED8
+                    : (isCatSelect
+                        ? (r.done ? 0xFF1D4ED8 : 0xFF0F172A)
+                        : (r.empty ? 0xFF94A3B8 : (r.done ? 0xFF64748B : 0xFF0F172A))));
             rv.setTextColor(R.id.row_item_title, titleColor);
 
             if (r.subtitle != null && !r.subtitle.isEmpty()) {{
@@ -2652,6 +2855,15 @@ public class PlannerWidgetService extends RemoteViewsService {{
                 rv.setTextViewText(R.id.row_item_subtitle, r.subtitle);
             }} else {{
                 rv.setViewVisibility(R.id.row_item_subtitle, View.GONE);
+            }}
+
+            if (isCatDelete) {{
+                rv.setViewVisibility(R.id.row_check_TouchArea, View.GONE);
+                Intent delFill = new Intent();
+                delFill.putExtra(PlannerWidgetProvider.EXTRA_CLICK_MODE, "delete_category");
+                delFill.putExtra(PlannerWidgetProvider.EXTRA_ITEM_ID, r.itemId);
+                rv.setOnClickFillInIntent(R.id.row_text_area, delFill);
+                return rv;
             }}
 
             if (isCatCreate) {{
@@ -2933,14 +3145,14 @@ public class MainActivity extends Activity {{
 
         @JavascriptInterface
         public int getAppVersion() {{
-            return 10;
+            return 11;
         }}
     }}
 }}
 """,
     )
 
-    # 11. Java Source: WidgetCategoryDialogActivity.java (Floating Home Screen Dialog to Select or Create a Category / List)
+    # 11. Java Source: WidgetCategoryDialogActivity.java (Floating Home Screen Dialog to Select, Create, or Delete a Category / List)
     write_text(
         os.path.join(src_dir, "WidgetCategoryDialogActivity.java"),
         f"""package {PACKAGE_NAME};
@@ -2965,6 +3177,7 @@ import org.json.JSONObject;
 
 public class WidgetCategoryDialogActivity extends Activity {{
     private String targetTab = "notes";
+    private LinearLayout listCol;
 
     private int dp(int val) {{
         return (int) TypedValue.applyDimension(
@@ -2985,6 +3198,7 @@ public class WidgetCategoryDialogActivity extends Activity {{
                 targetTab = "notes";
             }}
         }}
+        final boolean isNotesScope = "notes".equals(targetTab);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -2997,14 +3211,16 @@ public class WidgetCategoryDialogActivity extends Activity {{
 
         // Title
         TextView titleTv = new TextView(this);
-        titleTv.setText("📁 Category / List");
+        titleTv.setText(isNotesScope ? "📝 Note Categories / Lists" : "☑️ Task Categories / Lists");
         titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
         titleTv.setTextColor(Color.parseColor("#0F172A"));
         card.addView(titleTv);
 
         TextView subTv = new TextView(this);
-        subTv.setText("Create a new list or switch active list on your widget:");
+        subTv.setText(isNotesScope
+            ? "Create, switch, or delete categories for your Notes:"
+            : "Create, switch, or delete categories for your Tasks:");
         subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         subTv.setTextColor(Color.parseColor("#64748B"));
         subTv.setPadding(0, dp(3), 0, dp(10));
@@ -3012,7 +3228,9 @@ public class WidgetCategoryDialogActivity extends Activity {{
 
         // Input Row for New Category
         final EditText nameInput = new EditText(this);
-        nameInput.setHint("New category (e.g. 🛒 Groceries, 💡 Ideas)...");
+        nameInput.setHint(isNotesScope
+            ? "New note list (e.g. 🛒 Groceries, 💡 Ideas)..."
+            : "New task list (e.g. 🏠 House, 💼 Work)...");
         nameInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         nameInput.setTextColor(Color.parseColor("#0F172A"));
         nameInput.setSingleLine(true);
@@ -3024,14 +3242,14 @@ public class WidgetCategoryDialogActivity extends Activity {{
         nameInput.setBackground(inpBg);
         card.addView(nameInput);
 
-        // Buttons Row (Cancel + Create & Select)
+        // Buttons Row (Close + Create & Select)
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         btnRow.setGravity(Gravity.END);
         btnRow.setPadding(0, dp(10), 0, dp(12));
 
         TextView cancelBtn = new TextView(this);
-        cancelBtn.setText("Cancel");
+        cancelBtn.setText("Done");
         cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         cancelBtn.setTypeface(Typeface.DEFAULT_BOLD);
         cancelBtn.setTextColor(Color.parseColor("#475569"));
@@ -3085,9 +3303,9 @@ public class WidgetCategoryDialogActivity extends Activity {{
         btnRow.addView(createBtn);
         card.addView(btnRow);
 
-        // Quick Switch Existing Categories List
+        // Quick Switch or Delete Existing Categories List
         TextView listHdr = new TextView(this);
-        listHdr.setText("OR SELECT EXISTING CATEGORY:");
+        listHdr.setText("SELECT OR DELETE EXISTING LISTS:");
         listHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         listHdr.setTypeface(Typeface.DEFAULT_BOLD);
         listHdr.setTextColor(Color.parseColor("#64748B"));
@@ -3095,25 +3313,9 @@ public class WidgetCategoryDialogActivity extends Activity {{
         card.addView(listHdr);
 
         ScrollView scroll = new ScrollView(this);
-        LinearLayout listCol = new LinearLayout(this);
+        listCol = new LinearLayout(this);
         listCol.setOrientation(LinearLayout.VERTICAL);
-
-        final Context appCtx = getApplicationContext();
-        final String curSelected = WidgetDataStore.getSelectedCategory(appCtx, targetTab);
-        JSONObject snap = WidgetDataStore.getSnapshot(appCtx);
-        JSONArray cats = (snap != null) ? snap.optJSONArray("categories") : null;
-
-        addCategoryOptionView(listCol, "all", "📋 All Categories", "all".equals(curSelected));
-        if (cats != null) {{
-            for (int i = 0; i < cats.length(); i++) {{
-                JSONObject c = cats.optJSONObject(i);
-                if (c != null) {{
-                    String cid = c.optString("id", "");
-                    String cname = c.optString("name", "📁 Category");
-                    addCategoryOptionView(listCol, cid, cname, cid.equals(curSelected));
-                }}
-            }}
-        }}
+        rebuildCategoriesListUI();
 
         scroll.addView(listCol);
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
@@ -3130,25 +3332,64 @@ public class WidgetCategoryDialogActivity extends Activity {{
         }}
     }}
 
-    private void addCategoryOptionView(LinearLayout parent, final String catId, String catName, boolean isSelected) {{
-        TextView row = new TextView(this);
-        row.setText((isSelected ? "✓  " : "    ") + catName);
-        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        row.setTypeface(isSelected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        row.setTextColor(isSelected ? Color.parseColor("#1D4ED8") : Color.parseColor("#0F172A"));
-        row.setPadding(dp(12), dp(9), dp(12), dp(9));
+    private void rebuildCategoriesListUI() {{
+        if (listCol == null) return;
+        listCol.removeAllViews();
+        final Context appCtx = getApplicationContext();
+        final boolean isNotesScope = "notes".equals(targetTab);
+        final String curSelected = WidgetDataStore.getSelectedCategory(appCtx, targetTab);
+        JSONObject snap = WidgetDataStore.getSnapshot(appCtx);
+        JSONArray cats = null;
+        if (snap != null) {{
+            cats = isNotesScope ? snap.optJSONArray("noteCategories") : snap.optJSONArray("categories");
+            if (cats == null) cats = snap.optJSONArray("categories");
+        }}
 
+        addCategoryOptionView(
+            listCol,
+            "all",
+            isNotesScope ? "📋 All Note Lists" : "📋 All Task Lists",
+            "all".equals(curSelected),
+            false
+        );
+        if (cats != null) {{
+            for (int i = 0; i < cats.length(); i++) {{
+                JSONObject c = cats.optJSONObject(i);
+                if (c != null) {{
+                    String cid = c.optString("id", "");
+                    String cname = c.optString("name", "📁 Category");
+                    addCategoryOptionView(listCol, cid, cname, cid.equals(curSelected), true);
+                }}
+            }}
+        }}
+    }}
+
+    private void addCategoryOptionView(LinearLayout parent, final String catId, String catName, boolean isSelected, boolean canDelete) {{
+        LinearLayout rowWrap = new LinearLayout(this);
+        rowWrap.setOrientation(LinearLayout.HORIZONTAL);
+        rowWrap.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable rowBg = new GradientDrawable();
         rowBg.setColor(isSelected ? Color.parseColor("#EFF6FF") : Color.parseColor("#F8FAFC"));
         rowBg.setCornerRadius(dp(9));
         rowBg.setStroke(dp(1), isSelected ? Color.parseColor("#93C5FD") : Color.parseColor("#E2E8F0"));
-        row.setBackground(rowBg);
+        rowWrap.setBackground(rowBg);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
         lp.bottomMargin = dp(5);
-        row.setLayoutParams(lp);
+        rowWrap.setLayoutParams(lp);
+
+        TextView row = new TextView(this);
+        row.setText((isSelected ? "✓  " : "    ") + catName);
+        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        row.setTypeface(isSelected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        row.setTextColor(isSelected ? Color.parseColor("#1D4ED8") : Color.parseColor("#0F172A"));
+        row.setPadding(dp(12), dp(9), dp(8), dp(9));
+        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f
+        );
+        row.setLayoutParams(textLp);
 
         row.setOnClickListener(new View.OnClickListener() {{
             @Override
@@ -3159,7 +3400,31 @@ public class WidgetCategoryDialogActivity extends Activity {{
                 finish();
             }}
         }});
-        parent.addView(row);
+        rowWrap.addView(row);
+
+        if (canDelete) {{
+            TextView delBtn = new TextView(this);
+            delBtn.setText("🗑️");
+            delBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            delBtn.setPadding(dp(10), dp(8), dp(12), dp(8));
+            delBtn.setOnClickListener(new View.OnClickListener() {{
+                @Override
+                public void onClick(View v) {{
+                    final Context appCtx = getApplicationContext();
+                    WidgetDataStore.deleteCategoryFromWidget(appCtx, catId, targetTab, new Runnable() {{
+                        @Override
+                        public void run() {{
+                            PlannerWidgetProvider.updateAllWidgets(appCtx, true);
+                        }}
+                    }});
+                    PlannerWidgetProvider.updateAllWidgets(appCtx, true);
+                    rebuildCategoriesListUI();
+                }}
+            }});
+            rowWrap.addView(delBtn);
+        }}
+
+        parent.addView(rowWrap);
     }}
 }}
 """,
